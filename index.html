@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GeoPrint Engine | Industrial Imposition Simulator</title>
+    
+    <!-- Angular & Dependencies -->
+    <script src="https://ajax.googleapis.com/ajax/libs/angularjs/1.8.2/angular.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/angular-sanitize/1.8.2/angular-sanitize.min.js"></script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Chart.js for Metrics -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <!-- Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <style>
+        /* Custom Industrial Styles */
+        body { font-family: 'Inter', sans-serif; background-color: #f3f4f6; }
+        .glass-panel { background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.2); }
+        .canvas-container { background-image: radial-gradient(#e5e7eb 1px, transparent 1px); background-size: 20px 20px; }
+        .loader { border-top-color: #3b82f6; -webkit-animation: spinner 1.5s linear infinite; animation: spinner 1.5s linear infinite; }
+        @keyframes spinner { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        /* SVG Styles for Print Simulation */
+        .print-area { fill: none; stroke: #ef4444; stroke-width: 1; stroke-dasharray: 4; }
+        .gripper-area { fill: rgba(239, 68, 68, 0.1); stroke: #ef4444; stroke-width: 1; }
+        .piece-rect { fill: rgba(59, 130, 246, 0.2); stroke: #2563eb; stroke-width: 1.5; transition: all 0.3s ease; }
+        .piece-rect:hover { fill: rgba(59, 130, 246, 0.5); cursor: crosshair; }
+        .grain-indicator { stroke: #f59e0b; stroke-width: 2; stroke-linecap: round; }
+    </style>
+</head>
+<body ng-app="geoPrintApp" ng-controller="MainController as vm" class="text-gray-800 h-screen flex overflow-hidden">
+
+    <!-- Sidebar Navigation -->
+    <aside class="w-64 bg-slate-900 text-white flex-shrink-0 flex flex-col shadow-xl z-20">
+        <div class="p-6 border-b border-slate-700">
+            <h1 class="text-xl font-bold tracking-wider"><i class="fa-solid fa-layer-group mr-2"></i>GEO<span class="text-blue-400">PRINT</span></h1>
+            <p class="text-xs text-slate-400 mt-1">Engine v3.0 Simulator</p>
+        </div>
+        
+        <nav class="flex-1 py-4 space-y-1">
+            <a href="#" class="flex items-center px-6 py-3 bg-slate-800 border-l-4 border-blue-500 text-white">
+                <i class="fa-solid fa-calculator w-6"></i> Nuevo Job
+            </a>
+            <a href="#" class="flex items-center px-6 py-3 text-slate-400 hover:bg-slate-800 hover:text-white transition">
+                <i class="fa-solid fa-history w-6"></i> Historial
+            </a>
+            <a href="#" class="flex items-center px-6 py-3 text-slate-400 hover:bg-slate-800 hover:text-white transition">
+                <i class="fa-solid fa-chart-pie w-6"></i> Métricas
+            </a>
+            <a href="#" class="flex items-center px-6 py-3 text-slate-400 hover:bg-slate-800 hover:text-white transition">
+                <i class="fa-solid fa-cog w-6"></i> Configuración
+            </a>
+        </nav>
+
+        <div class="p-4 border-t border-slate-700 bg-slate-800">
+            <div class="flex items-center">
+                <div class="w-2 h-2 rounded-full bg-green-500 animate-pulse mr-2"></div>
+                <span class="text-xs font-mono text-slate-300">API: CONNECTED</span>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="flex-1 flex flex-col min-w-0 overflow-hidden">
+        
+        <!-- Top Header -->
+        <header class="bg-white shadow-sm border-b border-gray-200 h-16 flex items-center justify-between px-8 z-10">
+            <h2 class="text-lg font-semibold text-gray-700">Simulación de Imposición & Nesting</h2>
+            <div class="flex items-center space-x-4">
+                <button class="text-gray-400 hover:text-gray-600"><i class="fa-solid fa-bell"></i></button>
+                <div class="h-8 w-8 rounded-full bg-blue-100 flex items-center justify-center text-blue-600 font-bold">JS</div>
+            </div>
+        </header>
+
+        <!-- Scrollable Content -->
+        <div class="flex-1 overflow-auto p-8">
+            
+            <div class="max-w-7xl mx-auto grid grid-cols-12 gap-6">
+                
+                <!-- LEFT COLUMN: Configuration Form -->
+                <div class="col-span-12 lg:col-span-4 space-y-6">
+                    
+                    <!-- Job Details Card -->
+                    <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+                        <div class="px-6 py-4 border-b border-gray-100 bg-gray-50 flex justify-between items-center">
+                            <h3 class="font-medium text-gray-900">1. Parámetros del Producto</h3>
+                            <span class="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded">Editorial</span>
+                        </div>
+                        <div class="p-6 space-y-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Dimensiones Finales (mm)</label>
+                                <div class="grid grid-cols-2 gap-3">
+                                    <div class="relative">
+                                        <input type="number" ng-model="vm.job.width_mm" class="block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm border p-2 pl-8" value="215">
+                                        <span class="absolute left-2 top-2 text-gray-400 text-xs">W</span>
+                                    </div>
+                                    <div class="relative">
+                                        <input type="number" ng-model="vm.job.height_mm" class="block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm border p-2 pl-8" value="280">
+                                        <span class="absolute left-2 top-2 text-gray-400 text-xs">H</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Sangrado (Bleed) mm</label>
+                                <div class="grid grid-cols-4 gap-2">
+                                    <input type="number" ng-model="vm.job.bleed.top_mm" class="block w-full rounded border-gray-300 text-center text-sm border p-1" placeholder="Top" value="3">
+                                    <input type="number" ng-model="vm.job.bleed.bottom_mm" class="block w-full rounded border-gray-300 text-center text-sm border p-1" placeholder="Bot" value="3">
+                                    <input type="number" ng-model="vm.job.bleed.left_mm" class="block w-full rounded border-gray-300 text-center text-sm border p-1" placeholder="Lft" value="3">
+                                    <input type="number" ng-model="vm.job.bleed.right_mm" class="block w-full rounded border-gray-300 text-center text-sm border p-1" placeholder="Rgt" value="3">
+                                </div>
+                            </div>
+
+                            <div class="flex items-center justify-between pt-2">
+                                <label class="text-sm font-medium text-gray-700">Restricción de Fibra</label>
+                                <div class="relative inline-block w-10 mr-2 align-middle select-none transition duration-200 ease-in">
+                                    <input type="checkbox" ng-model="vm.job.grainConstraint.enforce" id="grain-toggle" class="toggle-checkbox absolute block w-5 h-5 rounded-full bg-white border-4 appearance-none cursor-pointer checked:right-0 right-5"/>
+                                    <label for="grain-toggle" class="toggle-label block overflow-hidden h-5 rounded-full bg-gray-300 cursor-pointer checked:bg-blue-500"></label>
+                                </div>
+                            </div>
+                            <p class="text-xs text-gray-500" ng-if="vm.job.grainConstraint.enforce">
+                                <i class="fa-solid fa-info-circle mr-1"></i> La rotación de 90° está restringida para alinear con la fibra larga.
+                            </p>
+                        </div>
+                    </div>
+
+                    <!-- Sheet & Machine Card -->
+                    <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+                        <div class="px-6 py-4 border-b border-gray-100 bg-gray-50">
+                            <h3 class="font-medium text-gray-900">2. Sustrato & Máquina</h3>
+                        </div>
+                        <div class="p-6 space-y-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Pliego (Sheet)</label>
+                                <select ng-model="vm.selectedSheet" ng-options="s.name for s in vm.sheets" class="block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm border p-2"></select>
+                                <div class="mt-2 text-xs text-gray-500 flex justify-between">
+                                    <span>{{vm.selectedSheet.width_mm}} x {{vm.selectedSheet.height_mm}} mm</span>
+                                    <span>{{vm.selectedSheet.gsm}} GSM</span>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Prensa</label>
+                                <select ng-model="vm.selectedMachine" ng-options="m.name for m in vm.machines" class="block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm border p-2"></select>
+                                <div class="mt-2 text-xs text-gray-500">
+                                    Área útil: {{vm.selectedMachine.printableArea.width_mm}} x {{vm.selectedMachine.printableArea.height_mm}} mm
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Optimization Settings -->
+                    <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">
+                        <div class="px-6 py-4 border-b border-gray-100 bg-gray-50">
+                            <h3 class="font-medium text-gray-900">3. Estrategia de Optimización</h3>
+                        </div>
+                        <div class="p-6 space-y-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Algoritmo</label>
+                                <select ng-model="vm.optimization.algorithm" class="block w-full rounded-md border-gray-300 shadow-sm sm:text-sm border p-2">
+                                    <option value="AUTO">Auto (Recomendado)</option>
+                                    <option value="MAXRECTS">MaxRects (Best Fit)</option>
+                                    <option value="GUILLOTINE">Guillotine Split</option>
+                                    <option value="GRID">Grid Packing</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Objetivo</label>
+                                <div class="flex space-x-2">
+                                    <button ng-click="vm.optimization.optimizeFor = 'PIECES'" ng-class="{'bg-blue-600 text-white': vm.optimization.optimizeFor === 'PIECES', 'bg-gray-100 text-gray-700': vm.optimization.optimizeFor !== 'PIECES'}" class="flex-1 py-1 text-xs rounded border border-gray-300">Max Piezas</button>
+                                    <button ng-click="vm.optimization.optimizeFor = 'WASTE'" ng-class="{'bg-blue-600 text-white': vm.optimization.optimizeFor === 'WASTE', 'bg-gray-100 text-gray-700': vm.optimization.optimizeFor !== 'WASTE'}" class="flex-1 py-1 text-xs rounded border border-gray-300">Min Merma</button>
+                                </div>
+                            </div>
+                            <div class="flex items-center justify-between">
+                                <label class="text-sm font-medium text-gray-700">Rotación Mixta</label>
+                                <input type="checkbox" ng-model="vm.optimization.allowMixedRotation" class="rounded text-blue-600 focus:ring-blue-500">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Action Button -->
+                    <button ng-click="vm.calculateLayout()" ng-disabled="vm.isCalculating" class="w-full flex justify-center py-3 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all">
+                        <i class="fa-solid fa-gear mr-2" ng-if="!vm.isCalculating"></i>
+                        <div class="loader ease-linear rounded-full border-2 border-t-2 border-gray-200 h-4 w-4 mr-2" ng-if="vm.isCalculating"></div>
+                        {{ vm.isCalculating ? 'Calculando Geometry Engine...' : 'Calcular Imposición' }}
+                    </button>
+
+                </div>
+
+                <!-- RIGHT COLUMN: Visualization & Results -->
+                <div class="col-span-12 lg:col-span-8 flex flex-col space-y-6">
+                    
+                    <!-- Stats Bar -->
+                    <div class="grid grid-cols-4 gap-4" ng-if="vm.layoutResult">
+                        <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
+                            <p class="text-xs text-gray-500 uppercase font-bold">Eficiencia</p>
+                            <p class="text-2xl font-bold text-gray-900">{{vm.layoutResult.statistics.efficiencyPercent}}%</p>
+                            <div class="w-full bg-gray-200 rounded-full h-1.5 mt-2">
+                                <div class="bg-green-500 h-1.5 rounded-full" style="width: {{vm.layoutResult.statistics.efficiencyPercent}}%"></div>
+                            </div>
+                        </div>
+                        <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
+                            <p class="text-xs text-gray-500 uppercase font-bold">Piezas / Pliego</p>
+                            <p class="text-2xl font-bold text-gray-900">{{vm.layoutResult.totalPieces}}</p>
+                            <p class="text-xs text-green-600 mt-1"><i class="fa-solid fa-arrow-up"></i> +{{vm.layoutResult.totalPieces - vm.previousPieces}} vs Grid</p>
+                        </div>
+                        <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
+                            <p class="text-xs text-gray-500 uppercase font-bold">Merma Est.</p>
+                            <p class="text-2xl font-bold text-gray-900">{{vm.layoutResult.statistics.wastePercent}}%</p>
+                            <p class="text-xs text-gray-400 mt-1">{{vm.layoutResult.statistics.freeArea_mm2 | number}} mm²</p>
+                        </div>
+                        <div class="bg-white p-4 rounded-lg shadow-sm border border-gray-200">
+                            <p class="text-xs text-gray-500 uppercase font-bold">Algoritmo</p>
+                            <p class="text-lg font-bold text-blue-600 mt-1">{{vm.layoutResult.algorithm}}</p>
+                            <p class="text-xs text-gray-400 mt-2 truncate">{{vm.layoutResult.orientation}}</p>
+                        </div>
+                    </div>
+
+                    <!-- Canvas Area -->
+                    <div class="bg-white rounded-lg shadow-lg border border-gray-200 flex-1 min-h-[500px] flex flex-col relative overflow-hidden">
+                        
+                        <!-- Empty State -->
+                        <div ng-if="!vm.layoutResult && !vm.isCalculating" class="absolute inset-0 flex flex-col items-center justify-center text-gray-400 bg-gray-50">
+                            <i class="fa-solid fa-ruler-combined text-6xl mb-4 text-gray-300"></i>
+                            <p class="text-lg font-medium">Esperando cálculo de layout</p>
+                            <p class="text-sm">Configure los parámetros a la izquierda y presione Calcular</p>
+                        </div>
+
+                        <!-- Loading State Overlay -->
+                        <div ng-if="vm.isCalculating" class="absolute inset-0 bg-white/80 z-10 flex flex-col items-center justify-center">
+                            <div class="loader ease-linear rounded-full border-4 border-t-4 border-blue-600 h-12 w-12 mb-4"></div>
+                            <p class="text-blue-800 font-medium animate-pulse">Ejecutando Motor Geométrico...</p>
+                            <p class="text-xs text-gray-500 mt-2">Probando heurísticas BAF / MaxRects</p>
+                        </div>
+
+                        <!-- Visualization Canvas (SVG) -->
+                        <div class="flex-1 bg-slate-100 canvas-container p-4 overflow-auto flex items-center justify-center" ng-if="vm.layoutResult">
+                            <svg ng-attr-viewBox="0 0 {{vm.layoutResult.renderMap.canvas.width_mm}} {{vm.layoutResult.renderMap.canvas.height_mm}}" 
+                                 ng-attr-width="{{vm.layoutResult.renderMap.canvas.width_mm * 0.8}}" 
+                                 ng-attr-height="{{vm.layoutResult.renderMap.canvas.height_mm * 0.8}}"
+                                 xmlns="http://www.w3.org/2000/svg" class="shadow-xl bg-white">
+                                
+                                <!-- Sheet Background -->
+                                <rect width="100%" height="100%" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"/>
+                                
+                                <!-- Gripper Zone (Non-printable) -->
+                                <rect ng-attr-x="0" ng-attr-y="0" 
+                                      ng-attr-width="{{vm.layoutResult.renderMap.canvas.width_mm}}" 
+                                      ng-attr-height="{{vm.selectedMachine.gripperTop_mm}}" 
+                                      class="gripper-area" />
+                                <text x="10" ng-attr-y="{{vm.selectedMachine.gripperTop_mm + 8}}" font-size="10" fill="#ef4444" font-weight="bold">GRIPPER</text>
+
+                                <!-- Printable Area Boundary -->
+                                <rect ng-attr-x="{{vm.selectedMachine.printableArea.offsetX_mm}}" 
+                                      ng-attr-y="{{vm.selectedMachine.printableArea.offsetY_mm}}" 
+                                      ng-attr-width="{{vm.selectedMachine.printableArea.width_mm}}" 
+                                      ng-attr-height="{{vm.selectedMachine.printableArea.height_mm}}" 
+                                      class="print-area" />
+
+                                <!-- Placed Pieces -->
+                                <g ng-repeat="piece in vm.layoutResult.placements">
+                                    <rect ng-attr-x="{{piece.x_mm}}" 
+                                          ng-attr-y="{{piece.y_mm}}" 
+                                          ng-attr-width="{{piece.width_mm}}" 
+                                          ng-attr-height="{{piece.height_mm}}" 
+                                          class="piece-rect"
+                                          ng-attr-transform="rotate({{piece.rotation}}, {{piece.x_mm + piece.width_mm/2}}, {{piece.y_mm + piece.height_mm/2}})" />
+                                    
+                                    <!-- ID Label -->
+                                    <text ng-attr-x="{{piece.x_mm + 5}}" 
+                                          ng-attr-y="{{piece.y_mm + 15}}" 
+                                          font-size="12" fill="#1e40af" font-weight="bold"
+                                          ng-attr-transform="rotate({{piece.rotation}}, {{piece.x_mm + piece.width_mm/2}}, {{piece.y_mm + piece.height_mm/2}})">
+                                        #{{piece.id}}
+                                    </text>
+
+                                    <!-- Grain Direction Indicator (if rotated) -->
+                                    <line ng-if="piece.rotation === 90" 
+                                          ng-attr-x1="{{piece.x_mm + piece.width_mm/2}}" 
+                                          ng-attr-y1="{{piece.y_mm + 10}}" 
+                                          ng-attr-x2="{{piece.x_mm + piece.width_mm/2}}" 
+                                          ng-attr-y2="{{piece.y_mm + piece.height_mm - 10}}" 
+                                          class="grain-indicator" 
+                                          ng-attr-transform="rotate(90, {{piece.x_mm + piece.width_mm/2}}, {{piece.y_mm + piece.height_mm/2}})" />
+                                </g>
+
+                                <!-- Scale Marker -->
+                                <g transform="translate(20, {{vm.layoutResult.renderMap.canvas.height_mm - 20}})">
+                                    <line x1="0" y1="0" x2="100" y2="0" stroke="black" stroke-width="1" />
+                                    <line x1="0" y1="-5" x2="0" y2="5" stroke="black" stroke-width="1" />
+                                    <line x1="100" y1="-5" x2="100" y2="5" stroke="black" stroke-width="1" />
+                                    <text x="50" y="15" text-anchor="middle" font-size="10">100 mm</text>
+                                </g>
+                            </svg>
+                        </div>
+                    </div>
+
+                    <!-- Production Estimate Table -->
+                    <div class="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden" ng-if="vm.layoutResult">
+                        <div class="px-6 py-4 border-b border-gray-100 bg-gray-50 flex justify-between items-center">
+                            <h3 class="font-medium text-gray-900">Estimación de Producción (Job: 10,000 uds)</h3>
+                            <button class="text-sm text-blue-600 hover:text-blue-800 font-medium">Exportar PDF</button>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-gray-200">
+                                <thead class="bg-gray-50">
+                                    <tr>
+                                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Concepto</th>
+                                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Valor</th>
+                                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Unidad</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="bg-white divide-y divide-gray-200">
+                                    <tr>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">Tiros Netos</td>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 text-right">{{vm.production.netSheets | number}}</td>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-right">Pliegos</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">Tiros Brutos (+10% merma)</td>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 text-right">{{vm.production.grossSheets | number}}</td>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-right">Pliegos</td>
+                                    </tr>
+                                    <tr class="bg-blue-50">
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm font-bold text-blue-900">Consumo Papel</td>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm font-bold text-blue-900 text-right">{{vm.production.paperConsumption.weight_kg | number:1}}</td>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-right">Kg</td>
+                                    </tr>
+                                    <tr>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">Costo Estimado Papel</td>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900 text-right">${{vm.cost.paperCost.cost | number:2}}</td>
+                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500 text-right">USD</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Angular Application Logic -->
+    <script>
+        var app = angular.module('geoPrintApp', ['ngSanitize']);
+
+        app.controller('MainController', function($timeout, $q) {
+            var vm = this;
+
+            // --- State Initialization ---
+            vm.isCalculating = false;
+            vm.layoutResult = null;
+            vm.previousPieces = 0;
+            
+            // Default Job Data (DTO Structure from Spec)
+            vm.job = {
+                width_mm: 215,
+                height_mm: 280,
+                bleed: { top_mm: 3, bottom_mm: 3, left_mm: 3, right_mm: 3 },
+                grainConstraint: { direction: 'LONG_GRAIN', enforce: true }
+            };
+
+            vm.optimization = {
+                algorithm: 'AUTO',
+                optimizeFor: 'WASTE',
+                allowMixedRotation: true
+            };
+
+            // Mock Data for Selects
+            vm.sheets = [
+                { name: 'Bond 90g - 90x61 cm', width_mm: 900, height_mm: 610, gsm: 90 },
+                { name: 'Couché 150g - 70x100 cm', width_mm: 700, height_mm: 1000, gsm: 150 },
+                { name: 'Offset 75g - 88x63 cm', width_mm: 880, height_mm: 630, gsm: 75 }
+            ];
+            vm.selectedSheet = vm.sheets[0];
+
+            vm.machines = [
+                { 
+                    name: 'Heidelberg XL 106', 
+                    printableArea: { offsetX_mm: 8, offsetY_mm: 12, width_mm: 884, height_mm: 586 },
+                    gripperTop_mm: 12
+                },
+                { 
+                    name: 'Komori Lithrone G40', 
+                    printableArea: { offsetX_mm: 5, offsetY_mm: 10, width_mm: 710, height_mm: 580 },
+                    gripperTop_mm: 10
+                }
+            ];
+            vm.selectedMachine = vm.machines[0];
+
+            // Mock Production & Cost Results
+            vm.production = {};
+            vm.cost = {};
+
+            // --- Core Logic: Simulation of Backend Engine ---
+            
+            vm.calculateLayout = function() {
+                vm.isCalculating = true;
+                vm.layoutResult = null;
+
+                // Simulate API Latency (1.5s)
+                $timeout(function() {
+                    try {
+                        var result = runGeometryEngineMock(vm.job, vm.selectedSheet, vm.selectedMachine, vm.optimization);
+                        vm.layoutResult = result;
+                        vm.previousPieces = runGridMock(vm.job, vm.selectedSheet, vm.selectedMachine); // Baseline comparison
+                        
+                        calculateProduction(result, 10000, vm.selectedSheet);
+                        calculateCost(vm.production, 1.85, 0.12);
+                        
+                    } catch (e) {
+                        alert("Error en el motor geométrico: " + e.message);
+                    } finally {
+                        vm.isCalculating = false;
+                    }
+                }, 1500);
+            };
+
+            // --- Mock Geometry Engine Implementation (Client-side simulation of PHP Backend) ---
+            
+            function runGeometryEngineMock(job, sheet, machine, opt) {
+                // 1. Calculate Effective Dimensions
+                var bleedTotalW = job.bleed.left_mm + job.bleed.right_mm;
+                var bleedTotalH = job.bleed.top_mm + job.bleed.bottom_mm;
+                var gap = 5; // Default gap from spec
+                
+                var pieceEffW = job.width_mm + bleedTotalW + gap;
+                var pieceEffH = job.height_mm + bleedTotalH + gap;
+
+                // 2. Define Nesting Area (Production Area - Safety Margin)
+                var safetyMargin = 5;
+                var nestW = machine.printableArea.width_mm - (safetyMargin * 2);
+                var nestH = machine.printableArea.height_mm - (safetyMargin * 2);
+                var nestOffsetX = machine.printableArea.offsetX_mm + safetyMargin;
+                var nestOffsetY = machine.printableArea.offsetY_mm + safetyMargin;
+
+                // 3. Simple MaxRects Simulation (Greedy Best Fit)
+                // In a real app, this would be the complex JS port of the PHP algorithm
+                var placements = [];
+                var freeRects = [{ x: 0, y: 0, w: nestW, h: nestH }];
+                var idCounter = 1;
+                var placedCount = 0;
+                var canRotate = opt.allowMixedRotation && !job.grainConstraint.enforce;
+
+                // Sort heuristic: Try to place biggest first (not applicable here as all same size, but good practice)
+                // We will just loop until no more fit
+                var maxIterations = 100; 
+                var iter = 0;
+
+                while(iter < maxIterations) {
+                    var bestRectIndex = -1;
+                    var bestScore = Infinity;
+                    var bestRotation = 0;
+                    var currentPW = pieceEffW;
+                    var currentPH = pieceEffH;
+
+                    // Find best fit
+                    for (var i = 0; i < freeRects.length; i++) {
+                        var rect = freeRects[i];
+                        
+                        // Check Normal Orientation
+                        if (currentPW <= rect.w && currentPH <= rect.h) {
+                            var score = (rect.w * rect.h) - (currentPW * currentPH); // Minimize waste in this rect
+                            if (score < bestScore) {
+                                bestScore = score;
+                                bestRectIndex = i;
+                                bestRotation = 0;
+                            }
+                        }
+
+                        // Check Rotated Orientation
+                        if (canRotate && currentPH <= rect.w && currentPW <= rect.h) {
+                            var scoreRot = (rect.w * rect.h) - (currentPH * currentPW);
+                            if (scoreRot < bestScore) {
+                                bestScore = scoreRot;
+                                bestRectIndex = i;
+                                bestRotation = 90;
+                                // Swap dimensions for placement calculation
+                                currentPW = pieceEffH;
+                                currentPH = pieceEffW;
+                            }
+                        }
+                    }
+
+                    if (bestRectIndex === -1) break; // No more space
+
+                    // Place Piece
+                    var chosenRect = freeRects[bestRectIndex];
+                    var finalW = (bestRotation === 0) ? pieceEffW : pieceEffH;
+                    var finalH = (bestRotation === 0) ? pieceEffH : pieceEffW;
+
+                    // Store Placement (Adjust for global offsets)
+                    // Note: We subtract 'gap' from visual width/height to represent net product + bleed, 
+                    // but keep spacing logic based on eff dimensions.
+                    // For visualization simplicity, we draw the effective box.
+                    placements.push({
+                        id: idCounter++,
+                        x_mm: nestOffsetX + chosenRect.x,
+                        y_mm: nestOffsetY + chosenRect.y,
+                        width_mm: job.width_mm + bleedTotalW, // Visual width (Product + Bleed)
+                        height_mm: job.height_mm + bleedTotalH, // Visual height
+                        rotation: bestRotation,
+                        respectsGrain: (bestRotation === 0 || !job.grainConstraint.enforce)
+                    });
+
+                    // Split Free Rect (Guillotine Split Logic Simplified)
+                    // Remove used rect
+                    freeRects.splice(bestRectIndex, 1);
+
+                    // Add new rects (Right and Bottom remnants)
+                    // Right remnant
+                    if (chosenRect.w - finalW > 2) { // Minimum sliver width
+                        freeRects.push({
+                            x: chosenRect.x + finalW,
+                            y: chosenRect.y,
+                            w: chosenRect.w - finalW,
+                            h: finalH
+                        });
+                    }
+                    // Bottom remnant (full width of original rect)
+                    if (chosenRect.h - finalH > 2) {
+                        freeRects.push({
+                            x: chosenRect.x,
+                            y: chosenRect.y + finalH,
+                            w: chosenRect.w,
+                            h: chosenRect.h - finalH
+                        });
+                    }
+                    
+                    // Merge rects logic would go here in a full implementation
+                    
+                    placedCount++;
+                    iter++;
+                }
+
+                // 4. Calculate Statistics
+                var totalPieceArea = placedCount * (job.width_mm * job.height_mm);
+                var sheetArea = sheet.width_mm * sheet.height_mm;
+                var wastePercent = ((sheetArea - totalPieceArea) / sheetArea) * 100;
+
+                return {
+                    jobId: "JOB-SIM-" + Math.floor(Math.random() * 1000),
+                    status: "COMPLETED",
+                    algorithm: opt.algorithm === 'AUTO' ? 'MAXRECTS_BAF' : opt.algorithm,
+                    orientation: canRotate ? 'MIXED' : 'PORTRAIT_ONLY',
+                    totalPieces: placedCount,
+                    statistics: {
+                        usedArea_mm2: placedCount * (job.width_mm + bleedTotalW) * (job.height_mm + bleedTotalH),
+                        freeArea_mm2: sheetArea - (placedCount * (job.width_mm + bleedTotalW) * (job.height_mm + bleedTotalH)),
+                        wastePercent: wastePercent.toFixed(2),
+                        efficiencyPercent: (100 - wastePercent).toFixed(2)
+                    },
+                    placements: placements,
+                    renderMap: {
+                        canvas: { width_mm: sheet.width_mm, height_mm: sheet.height_mm }
+                    }
+                };
+            }
+
+            function runGridMock(job, sheet, machine) {
+                // Simple grid calculation for baseline comparison
+                var bleedTotalW = job.bleed.left_mm + job.bleed.right_mm;
+                var bleedTotalH = job.bleed.top_mm + job.bleed.bottom_mm;
+                var gap = 5;
+                
+                var effW = job.width_mm + bleedTotalW + gap;
+                var effH = job.height_mm + bleedTotalH + gap;
+
+                var nestW = machine.printableArea.width_mm - 10;
+                var nestH = machine.printableArea.height_mm - 10;
+
+                return Math.floor(nestW / effW) * Math.floor(nestH / effH);
+            }
+
+            function calculateProduction(layout, quantity, sheet) {
+                var piecesPerSheet = layout.totalPieces;
+                if (piecesPerSheet === 0) return;
+
+                var netSheets = Math.ceil(quantity / piecesPerSheet);
+                var wastePercent = 10; // Standard industry waste
+                var grossSheets = Math.ceil(netSheets * (1 + (wastePercent/100)));
+
+                var areaM2 = (sheet.width_mm/1000) * (sheet.height_mm/1000);
+                var weightKg = grossSheets * areaM2 * (sheet.gsm / 1000);
+
+                vm.production = {
+                    netSheets: netSheets,
+                    grossSheets: grossSheets,
+                    paperConsumption: {
+                        weight_kg: weightKg
+                    }
+                };
+            }
+
+            function calculateCost(production, costPerKg, pressCostPerSheet) {
+                vm.cost = {
+                    paperCost: {
+                        cost: production.paperConsumption.weight_kg * costPerKg
+                    },
+                    pressCost: {
+                        cost: production.grossSheets * pressCostPerSheet
+                    }
+                };
+                vm.cost.total = vm.cost.paperCost.cost + vm.cost.pressCost.cost;
+            }
+        });
+    </script>
+</body>
+</html>
